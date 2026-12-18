@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+@theme {
+  --color-duora-teal: #0E4F52;
+  --color-duora-teal-dark: #0A3B3E;
+  --color-duora-cream: #EEF3E8;
+  --color-duora-amber: #E07B0F;
+  --color-duora-amber-hover: #C96C0B;
+  --color-duora-white: #FFFFFF;
+  --color-duora-subtle: #E3EBDC;
+  --color-duora-ink: #0A2426;
+  --color-duora-muted: #476264;
+  --color-duora-border: #D2DDD1;
+  /* Legacy aliases mapped to Midnight Teal palette */
+  --color-duora-honey: #E07B0F;
+  --color-duora-honey-bright: #C96C0B;
+  --color-duora-orange: #0E4F52;
+  --color-duora-lime: #E07B0F;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  font-family: var(--font-sans);
+  background-color: #0E4F52;
+  color: #0A2426;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  background-color: #0E4F52;
+  color: #0A2426;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Native-style hidden scrollbar inside swipe cards & horizontal rings */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Crisp subtle scrollbar for general lists */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(20, 20, 20, 0.16);
+  border-radius: 9999px;
+}
+
+@keyframes duora-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-duora-pop {
+  animation: duora-pop-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
