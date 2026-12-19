@@ -23,7 +23,6 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import {
   CAMPUS_NAME,
-  DEPARTMENT_OPTIONS,
   LOOKING_FOR_OPTIONS,
   OPENING_MOVE_PRESETS,
   PROFILE_PROMPT_QUESTIONS,
@@ -41,6 +40,7 @@ import {
 } from "../lib/security";
 import { LogoutConfirmationModal } from "../components/SecurityModals";
 import {
+  DepartmentInput,
   PrimaryActionButton,
   ScreenHeader,
   SecondaryButton,
@@ -277,7 +277,7 @@ export const ProfileScreen: React.FC<{ navigate: (s: ScreenId) => void }> = ({ n
             },
             {
               icon: <HelpCircle className="w-4 h-4 text-[#0E4F52]" />,
-              label: "Help, Campus Guidelines & Support",
+              label: "Privacy, Terms & Campus Guidelines",
               target: "help_support" as ScreenId,
             },
             ...(isAdmin
@@ -394,7 +394,7 @@ export const EditProfileScreen: React.FC<{
       .update({
         display_name: displayName.trim(),
         year_of_study: yearOfStudy,
-        department,
+        department: department.trim() || "Other",
         looking_for: lookingFor,
         bio: bio.trim(),
         prompts: cleanedPrompts,
@@ -455,18 +455,8 @@ export const EditProfileScreen: React.FC<{
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Department</label>
-              <select
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                className="w-full rounded-2xl border border-[#D2DDD1] px-3 py-2 text-sm bg-white"
-              >
-                {DEPARTMENT_OPTIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-xs font-semibold mb-1">Department / Course</label>
+              <DepartmentInput value={department} onChange={setDepartment} />
             </div>
           </div>
 
@@ -1262,30 +1252,42 @@ export const PaymentStatusScreen: React.FC<{
 }> = ({ onBack }) => <SubscriptionScreen onBack={onBack} />;
 
 export const HelpSupportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => (
-  <div className="min-h-full bg-[#EEF3E8] text-[#0A2426] pb-6">
-    <ScreenHeader title="Help & Campus Guidelines" subtitle="duora Student Community & Safety" onBack={onBack} />
+  <div className="min-h-full bg-[#EEF3E8] text-[#0A2426] pb-8">
+    <ScreenHeader
+      title="Privacy, Terms & Safety"
+      subtitle="duora Legal Notices & Student Community Support"
+      onBack={onBack}
+    />
     <main className="max-w-xl mx-auto p-4 space-y-4">
       {[
         {
-          title: "How Connections & Requests Work",
-          body: "Swiping right or tapping Connect sends a connection request (Pending). Chat opens only after the receiving student accepts. Declining is silent and never notifies the sender.",
+          title: "Privacy Policy & Data Protection",
+          body: "duora collects only the Google sign-in identifier, student profile fields you confirm, campus photos, and temporary verification evidence needed to run community safety checks. Exact GPS coordinates, private admission numbers, and date of birth are never shown on public discovery cards or Global Chat. Account deletion immediately removes your discovery visibility and logs permanent removal in accordance with applicable Indian data protection principles (DPDP).",
         },
         {
-          title: "Campus Privacy Guarantee",
-          body: "duora never displays exact live location, distance in km, phone numbers, emails, or social handles on student cards. Only verified students from the same college can connect.",
+          title: "Student & Biometric Verification Retention",
+          body: "duora is an independent student discovery community and is not officially affiliated with Mahatma Gandhi University administrative databases. Temporary College ID photographs and live selfie frames are processed in private encrypted storage, used solely for student verification and admin manual review, and purged upon final decision (with unresolved abandoned reviews automatically expired after 14 days). Reusable biometric templates are not retained.",
         },
         {
-          title: "Always-Free Safety Controls",
-          body: "Blocking immediately removes the connection and closes chat access. Blocking and reporting are permanently free for every verified student.",
+          title: "Terms of Use & 18+ Eligibility",
+          body: "Only individuals 18 years or older may create an account. You agree to represent yourself truthfully, respect classmates, refrain from harassment, hate speech, impersonation, or automated spam/flooding, and comply with Global Chat 24-hour message expiry and moderation rules. Repeated abuse results in temporary mutes, Global Chat bans, or full account suspension.",
+        },
+        {
+          title: "Community Safety & Always-Free Controls",
+          body: "Swiping right or tapping Connect sends a connection request; private 1-on-1 chat opens only after acceptance. Blocking immediately severs the connection and closes chat access. Blocking, reporting, and Global Chat safety tools are permanently free for all accounts.",
+        },
+        {
+          title: "Contact, Appeals & Data Requests",
+          body: "Need help with account recovery, duplicate admission number disputes, moderation appeals, or privacy deletion requests? Reach duora safety & privacy support at support@duora.app or use Deactivate / Delete Account in your Profile settings.",
         },
       ].map((card) => (
-        <div key={card.title} className="rounded-3xl bg-white border border-[#D2DDD1] p-5 space-y-1.5">
-          <div className="flex items-center gap-2 font-display font-bold text-sm">
-            <Sparkles className="w-4 h-4 text-[#E07B0F]" />
+        <section key={card.title} className="rounded-3xl bg-white border border-[#D2DDD1] p-5 space-y-1.5">
+          <div className="flex items-center gap-2 font-display font-bold text-sm text-[#0E4F52]">
+            <Sparkles className="w-4 h-4 text-[#E07B0F] shrink-0" />
             {card.title}
           </div>
           <p className="text-xs text-[#476264] leading-relaxed">{card.body}</p>
-        </div>
+        </section>
       ))}
     </main>
   </div>
@@ -1297,28 +1299,32 @@ export const AccountDeletionScreen: React.FC<{ onBack: () => void }> = ({ onBack
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [doneMsg, setDoneMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const handleDeleteRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!confirmed) return;
     setBusy(true);
+    setErrMsg(null);
     const { error } = await supabase.rpc("request_account_deletion", { p_reason: reason });
     setBusy(false);
-    if (!error) {
-      setDoneMsg("Account scheduled for deletion and immediately hidden from discovery.");
-      window.setTimeout(() => {
-        signOut();
-      }, 1200);
+    if (error) {
+      setErrMsg("Could not process deletion request right now. Please try again.");
+      return;
     }
+    setDoneMsg("Account scheduled for deletion and immediately hidden from discovery.");
+    window.setTimeout(() => {
+      signOut();
+    }, 1200);
   };
 
   return (
-    <div className="min-h-full bg-white text-[#0A2426] pb-6">
+    <div className="min-h-full bg-[#EEF3E8] text-[#0A2426] pb-6">
       <ScreenHeader title="Delete Account" subtitle="Permanent removal & data hide" onBack={onBack} />
       <main className="max-w-lg mx-auto p-4">
         <form
           onSubmit={handleDeleteRequest}
-          className="rounded-3xl border border-neutral-200 p-6 space-y-4"
+          className="rounded-3xl bg-white border border-[#D2DDD1] p-6 space-y-4"
         >
           <h2 className="font-display font-bold text-lg">Before you go</h2>
           <p className="text-xs text-[#476264] leading-relaxed">
@@ -1327,7 +1333,7 @@ export const AccountDeletionScreen: React.FC<{ onBack: () => void }> = ({ onBack
           <select
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-2xl border border-neutral-200 px-3.5 py-2.5 text-sm bg-white"
+            className="w-full rounded-2xl border border-[#D2DDD1] px-3.5 py-2.5 text-sm bg-white"
           >
             <option>Graduated or taking a break</option>
             <option>Finished semester / campus break</option>
@@ -1343,6 +1349,7 @@ export const AccountDeletionScreen: React.FC<{ onBack: () => void }> = ({ onBack
             />
             <span>I understand my connections, chats, and campus profile will be removed.</span>
           </label>
+          {errMsg && <p className="text-xs font-semibold text-red-600">{errMsg}</p>}
           {doneMsg && <p className="text-xs font-semibold text-emerald-700">{doneMsg}</p>}
           <PrimaryActionButton type="submit" disabled={!confirmed} loading={busy}>
             Confirm Account Deletion
@@ -1454,7 +1461,7 @@ export const SecurityCenterScreen: React.FC<{ onBack: () => void }> = ({ onBack 
   };
 
   return (
-    <div className="min-h-full bg-white text-[#0A2426] pb-6">
+    <div className="min-h-full bg-[#EEF3E8] text-[#0A2426] pb-6">
       <ScreenHeader
         title="Security Center"
         subtitle="Login methods, App PIN, Passkey & Session history"
@@ -1463,7 +1470,7 @@ export const SecurityCenterScreen: React.FC<{ onBack: () => void }> = ({ onBack 
 
       <main className="max-w-xl mx-auto p-4 space-y-5">
         {/* Linked Login Methods */}
-        <section className="rounded-3xl border border-neutral-200 p-5 space-y-3 bg-white">
+        <section className="rounded-3xl border border-[#D2DDD1] p-5 space-y-3 bg-white">
           <div className="flex items-center gap-2 font-display font-bold text-sm">
             <KeyRound className="w-4 h-4 text-[#0A2426]" /> Linked Login Methods
           </div>

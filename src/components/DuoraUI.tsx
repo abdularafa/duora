@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowLeft, BadgeCheck, ShieldCheck } from "lucide-react";
+import { DEPARTMENT_OPTIONS } from "../lib/constants";
 import type { VerificationStatus } from "../types/duora";
 
 export const DuoraLogo: React.FC<{ variant?: "light" | "honey" | "orange"; size?: "sm" | "md" | "lg" }> = ({
@@ -155,3 +156,67 @@ export const EmptyState: React.FC<{
     {action}
   </div>
 );
+
+export const CUSTOM_DEPARTMENT_VALUE = "__custom__";
+
+/** Shared department/course picker supporting MGU presets plus manual entry for unlisted courses. */
+export const DepartmentInput: React.FC<{
+  value: string;
+  onChange: (value: string) => void;
+  selectClassName?: string;
+  inputClassName?: string;
+}> = ({
+  value,
+  onChange,
+  selectClassName = "w-full rounded-2xl border border-[#D2DDD1] px-3 py-2 text-sm bg-white",
+  inputClassName = "w-full rounded-2xl border border-[#D2DDD1] px-3.5 py-2 text-sm bg-white mt-2",
+}) => {
+  const isPreset = (DEPARTMENT_OPTIONS as readonly string[]).includes(value);
+  const [manualMode, setManualMode] = React.useState<boolean>(() => Boolean(value) && !isPreset);
+
+  React.useEffect(() => {
+    if (value && !(DEPARTMENT_OPTIONS as readonly string[]).includes(value)) {
+      setManualMode(true);
+    }
+  }, [value]);
+
+  const showManualInput = manualMode || !isPreset;
+
+  return (
+    <div>
+      <select
+        aria-label="Department"
+        value={showManualInput ? CUSTOM_DEPARTMENT_VALUE : value}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next === CUSTOM_DEPARTMENT_VALUE) {
+            setManualMode(true);
+            if (isPreset) onChange("");
+          } else {
+            setManualMode(false);
+            onChange(next);
+          }
+        }}
+        className={selectClassName}
+      >
+        {DEPARTMENT_OPTIONS.map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
+        <option value={CUSTOM_DEPARTMENT_VALUE}>Other (type course manually)</option>
+      </select>
+
+      {showManualInput && (
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Type your department or course (e.g. BBA, BCA, B.Com)"
+          aria-label="Custom department or course"
+          className={inputClassName}
+        />
+      )}
+    </div>
+  );
+};

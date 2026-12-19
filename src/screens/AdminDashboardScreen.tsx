@@ -17,6 +17,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { DEFAULT_RANKING_WEIGHTS, formatPrice } from "../lib/domain";
 import { MguAdminVerificationPanel } from "../components/MguAdminVerificationPanel";
+import { GlobalChatAdminPanel } from "../components/GlobalChatAdminPanel";
 import {
   EmptyState,
   LoadingState,
@@ -77,7 +78,14 @@ interface AuditLogRow {
 export const AdminDashboardScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { isAdmin, plans, refreshAll } = useAuth();
   const [tab, setTab] = useState<
-    "overview" | "users" | "reports" | "verifications" | "photos" | "config" | "audit"
+    | "overview"
+    | "users"
+    | "reports"
+    | "verifications"
+    | "global_chat"
+    | "photos"
+    | "config"
+    | "audit"
   >("overview");
   const [loading, setLoading] = useState(true);
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
@@ -336,6 +344,7 @@ export const AdminDashboardScreen: React.FC<{ onBack: () => void }> = ({ onBack 
               ["users", "Users"],
               ["reports", `Reports (${metrics?.pending_reports ?? 0})`],
               ["verifications", `Verifications (${metrics?.pending_verifications ?? 0})`],
+              ["global_chat", "Global Chat"],
               ["photos", "Photos"],
               ["config", "Rules & Pricing"],
               ["audit", "Audit Logs"],
@@ -717,6 +726,13 @@ export const AdminDashboardScreen: React.FC<{ onBack: () => void }> = ({ onBack 
                   ))}
                 </div>
               </div>
+            )}
+
+            {tab === "global_chat" && (
+              <GlobalChatAdminPanel
+                onStatus={(msg) => setStatusMessage(msg)}
+                onError={(msg) => setError(msg)}
+              />
             )}
 
             {tab === "audit" && (

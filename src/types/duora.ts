@@ -42,7 +42,7 @@ export type ScreenId =
   | "profile_details"
   | "likes"
   | "match_celebration"
-  | "matches"
+  | "global_chat"
   | "chats"
   | "chat_thread"
   | "notifications"
@@ -322,7 +322,11 @@ export interface NotificationItem {
     | "match_expired"
     | "verification_update"
     | "subscription_update"
-    | "moderation_notice";
+    | "moderation_notice"
+    | "global_reply"
+    | "global_mention"
+    | "global_pinned"
+    | "global_announcement";
   payload: Record<string, unknown>;
   read_at: string | null;
   created_at: string;
@@ -488,4 +492,69 @@ export interface VerificationAuditLog {
   next_state: string | null;
   details: Record<string, unknown>;
   created_at: string;
+}
+
+export interface GlobalReactionSummary {
+  emoji: string;
+  count: number;
+  reacted_by_me: boolean;
+}
+
+export interface GlobalMessageItem {
+  id: string;
+  user_id: string;
+  message_text: string;
+  parent_message_id: string | null;
+  image_path: string | null;
+  created_at: string;
+  expires_at: string;
+  is_admin_announcement: boolean;
+  is_pinned: boolean;
+  author: {
+    id: string;
+    display_name: string;
+    avatar_url: string | null;
+    is_admin: boolean;
+  };
+  parent_preview: {
+    id: string;
+    author_name: string;
+    message_text: string;
+    available: boolean;
+  } | null;
+  reactions: GlobalReactionSummary[];
+}
+
+export interface GlobalPinnedItem {
+  pinned_id: string;
+  message_id: string;
+  admin_id: string;
+  pinned_at: string;
+  display_order: number;
+  message_text: string;
+  image_path: string | null;
+  created_at: string;
+  expires_at: string;
+  author_name: string;
+  author_avatar: string | null;
+}
+
+export interface GlobalMuteStatus {
+  id: string;
+  reason: string;
+  expires_at: string;
+}
+
+export interface GlobalBanStatus {
+  banned: boolean;
+  ban_type: "temporary" | "permanent";
+  reason: string;
+  expires_at: string | null;
+}
+
+export interface GlobalNotificationPreferences {
+  replies_enabled: boolean;
+  mentions_enabled: boolean;
+  pinned_announcements_enabled: boolean;
+  admin_announcements_enabled: boolean;
 }

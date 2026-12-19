@@ -1,5 +1,5 @@
 import React from "react";
-import { Compass, Layers, MessageCircle, User, UserPlus } from "lucide-react";
+import { Globe, Layers, MessageCircle, User, UserPlus } from "lucide-react";
 import type { ScreenId } from "../types/duora";
 
 interface BottomNavProps {
@@ -12,7 +12,7 @@ interface BottomNavProps {
 const TABS: { id: ScreenId; label: string; icon: React.FC<{ className?: string }> }[] = [
   { id: "discover", label: "Discover", icon: Layers },
   { id: "likes", label: "Requests", icon: UserPlus },
-  { id: "matches", label: "Connections", icon: Compass },
+  { id: "global_chat", label: "Global Chat", icon: Globe },
   { id: "chats", label: "Chats", icon: MessageCircle },
   { id: "profile", label: "Profile", icon: User },
 ];

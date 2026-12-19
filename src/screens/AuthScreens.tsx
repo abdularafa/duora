@@ -18,13 +18,13 @@ import { useAuth } from "../contexts/AuthContext";
 import {
   BRAND,
   CAMPUS_NAME,
-  DEPARTMENT_OPTIONS,
   LOOKING_FOR_OPTIONS,
   OPENING_MOVE_PRESETS,
   YEAR_OPTIONS,
 } from "../lib/constants";
 import { calculateAge, computeProfileCompleteness, isAtLeast18 } from "../lib/domain";
 import {
+  DepartmentInput,
   DuoraLogo,
   PrimaryActionButton,
   ScreenHeader,
@@ -163,8 +163,25 @@ export const WelcomeScreen: React.FC<{ navigate: (s: ScreenId) => void }> = ({ n
           I Already Have an Account
         </SecondaryButton>
         <p className="text-[11px] text-[#476264] text-center pt-1.5">
-          {CAMPUS_NAME} verified students · 100% free · Block &amp; report anytime.
+          {CAMPUS_NAME} students · 100% free · Block &amp; report anytime.
         </p>
+        <div className="flex items-center justify-center gap-3 pt-0.5 text-[11px] font-semibold text-[#0E4F52]">
+          <button
+            type="button"
+            onClick={() => navigate("help_support")}
+            className="hover:underline cursor-pointer"
+          >
+            Privacy Policy &amp; Terms
+          </button>
+          <span className="text-[#476264]">·</span>
+          <button
+            type="button"
+            onClick={() => navigate("help_support")}
+            className="hover:underline cursor-pointer"
+          >
+            Community Guidelines
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -210,14 +227,23 @@ export const RegistrationScreen: React.FC<{ navigate: (s: ScreenId) => void }> =
             Sign in
           </button>
         </p>
+        <p className="text-center text-[11px] text-[#476264]">
+          By continuing, you agree to duora&apos;s{" "}
+          <button
+            type="button"
+            onClick={() => navigate("help_support")}
+            className="font-semibold text-[#0E4F52] underline cursor-pointer"
+          >
+            Privacy Policy &amp; Terms
+          </button>
+          .
+        </p>
       </div>
     </BumbleAuthScreen>
   );
 };
 
 export const LoginScreen: React.FC<{ navigate: (s: ScreenId) => void }> = ({ navigate }) => {
-  const { refreshAll } = useAuth();
-  const [demoOpen, setDemoOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(() => readOAuthCallbackError());
 
@@ -227,28 +253,6 @@ export const LoginScreen: React.FC<{ navigate: (s: ScreenId) => void }> = ({ nav
     const err = await startOAuthProvider(provider);
     setLoading(false);
     if (err) setError(err);
-  };
-
-  const handleDemoSignIn = async (demoEmail: string, demoPassword: string) => {
-    setError(null);
-    setLoading(true);
-    try {
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
-        email: demoEmail,
-        password: demoPassword,
-      });
-      if (signInErr) throw signInErr;
-      await supabase.rpc("record_security_event", {
-        p_event_type: "login",
-        p_provider: "demo_password",
-        p_device_label: navigator.userAgent.slice(0, 60),
-      });
-      await refreshAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo sign in failed.");
-    } finally {
-      setLoading(false);
-    }
   };
 
   return (
@@ -268,37 +272,7 @@ export const LoginScreen: React.FC<{ navigate: (s: ScreenId) => void }> = ({ nav
           </div>
         )}
 
-        <div className="pt-4 space-y-3 text-center">
-          <div>
-            <button
-              type="button"
-              onClick={() => setDemoOpen((v) => !v)}
-              className="text-[11px] font-medium text-[#476264] hover:text-[#0E4F52] cursor-pointer"
-            >
-              {demoOpen ? "Hide test accounts" : "Developer test accounts"}
-            </button>
-            {demoOpen && (
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleDemoSignIn("demo.alex@duora.app", "DuoraDemo2026!")}
-                  className="rounded-xl bg-white border border-[#0E4F52]/25 px-2.5 py-2 text-[11px] font-bold text-[#0E4F52] cursor-pointer"
-                >
-                  Sign in Alex (Member)
-                </button>
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleDemoSignIn("admin@duora.app", "DuoraAdmin2026!")}
-                  className="rounded-xl bg-[#E3EBDC] border border-[#D2DDD1] px-2.5 py-2 text-[11px] font-bold text-[#0A2426] cursor-pointer"
-                >
-                  Sign in Dev (Admin)
-                </button>
-              </div>
-            )}
-          </div>
-
+        <div className="pt-4 space-y-2.5 text-center">
           <p className="text-xs text-[#476264]">
             New to duora?{" "}
             <button
@@ -307,6 +281,15 @@ export const LoginScreen: React.FC<{ navigate: (s: ScreenId) => void }> = ({ nav
               className="font-bold text-[#0E4F52] hover:underline cursor-pointer"
             >
               Create account
+            </button>
+          </p>
+          <p className="text-[11px] text-[#476264]">
+            <button
+              type="button"
+              onClick={() => navigate("help_support")}
+              className="font-semibold text-[#0E4F52] hover:underline cursor-pointer"
+            >
+              Privacy Policy, Terms &amp; Campus Guidelines
             </button>
           </p>
         </div>
@@ -432,7 +415,7 @@ export const OnboardingScreen: React.FC<{ navigate: (s: ScreenId) => void }> = (
         display_name: displayName.trim(),
         date_of_birth: dob,
         year_of_study: yearOfStudy,
-        department,
+        department: department.trim() || "Other",
         looking_for: lookingFor,
         student_school: CAMPUS_NAME,
         active_mode: "bff",
@@ -482,6 +465,10 @@ export const OnboardingScreen: React.FC<{ navigate: (s: ScreenId) => void }> = (
           }
           if (!dob || !isAtLeast18(dob)) {
             setError("Please enter your birthday (18+ required).");
+            return;
+          }
+          if (!department.trim()) {
+            setError("Please select or type your department / course.");
             return;
           }
           setError(null);
@@ -540,18 +527,13 @@ export const OnboardingScreen: React.FC<{ navigate: (s: ScreenId) => void }> = (
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#476264] mb-1">Department</label>
-            <select
+            <label className="block text-xs font-bold text-[#476264] mb-1">Department / Course</label>
+            <DepartmentInput
               value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className="w-full rounded-2xl border-2 border-[#D2DDD1] bg-white px-3.5 py-3 text-sm font-semibold text-[#0A2426] focus:outline-none focus:border-[#E07B0F]"
-            >
-              {DEPARTMENT_OPTIONS.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
+              onChange={setDepartment}
+              selectClassName="w-full rounded-2xl border-2 border-[#D2DDD1] bg-white px-3.5 py-3 text-sm font-semibold text-[#0A2426] focus:outline-none focus:border-[#E07B0F]"
+              inputClassName="w-full rounded-2xl border-2 border-[#D2DDD1] bg-white px-3.5 py-3 text-sm font-semibold text-[#0A2426] focus:outline-none focus:border-[#E07B0F] mt-2"
+            />
           </div>
 
           {error && <p className="text-xs font-medium text-red-600">{error}</p>}

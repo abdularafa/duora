@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
   Check,
@@ -8,7 +8,6 @@ import {
   Flag,
   GraduationCap,
   Handshake,
-  QrCode,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -16,7 +15,6 @@ import {
   Sparkles,
   Star,
   UserPlus,
-  Users,
   WifiOff,
   X,
 } from "lucide-react";
@@ -34,12 +32,10 @@ import {
   VerificationBadge,
 } from "../components/DuoraUI";
 import { BumbleCardStack } from "../components/BumbleCardStack";
-import { CampusQrPanel } from "../components/CampusQrPanel";
 import type {
   DiscoveryCandidate,
   IncomingLikeItem,
   LikesSentItem,
-  MatchRecord,
   ScreenId,
 } from "../types/duora";
 
@@ -1106,179 +1102,6 @@ export const MatchCelebrationScreen: React.FC<{
           <SecondaryButton onClick={onKeepSwiping}>Keep Discovering</SecondaryButton>
         </div>
       </div>
-    </div>
-  );
-};
-
-export const MatchListScreen: React.FC<{
-  navigate: (s: ScreenId) => void;
-  onOpenChat: (matchId: string, conversationId: string) => void;
-  onInspectProfile?: (candidate: DiscoveryCandidate) => void;
-}> = ({ navigate, onOpenChat, onInspectProfile }) => {
-  const { user, profile } = useAuth();
-  const [matches, setMatches] = useState<MatchRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [qrOpen, setQrOpen] = useState(false);
-
-  const loadConnections = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-
-    const { data: matchRows } = await supabase
-      .from("matches")
-      .select("*")
-      .or(`user1_id.eq.${user.id},user2_id.eq.${user.id}`)
-      .neq("status", "unmatched")
-      .order("created_at", { ascending: false });
-
-    const list = (matchRows as MatchRecord[]) ?? [];
-    if (list.length === 0) {
-      setMatches([]);
-      setLoading(false);
-      return;
-    }
-
-    const peerIds = list.map((m) => (m.user1_id === user.id ? m.user2_id : m.user1_id));
-    const matchIds = list.map((m) => m.id);
-
-    const [{ data: profilesData }, { data: photosData }, { data: convData }] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, display_name, year_of_study, department, student_school, verification_status, opening_move")
-        .in("id", peerIds),
-      supabase
-        .from("profile_photos")
-        .select("user_id, public_url, position")
-        .in("user_id", peerIds)
-        .order("position", { ascending: true }),
-      supabase.from("conversations").select("*").in("match_id", matchIds),
-    ]);
-
-    const profileMap = new Map((profilesData ?? []).map((p) => [p.id, p]));
-    const photoMap = new Map<string, string>();
-    for (const ph of photosData ?? []) {
-      if (!photoMap.has(ph.user_id)) photoMap.set(ph.user_id, ph.public_url);
-    }
-    const convMap = new Map((convData ?? []).map((c) => [c.match_id, c]));
-
-    const hydrated: MatchRecord[] = list.map((m) => {
-      const pid = m.user1_id === user.id ? m.user2_id : m.user1_id;
-      const peerProf = profileMap.get(pid);
-      return {
-        ...m,
-        peer: peerProf
-          ? {
-              id: peerProf.id,
-              display_name: peerProf.display_name,
-              year_of_study: peerProf.year_of_study,
-              department: peerProf.department,
-              student_school: peerProf.student_school,
-              verification_status: peerProf.verification_status,
-              opening_move: peerProf.opening_move,
-              photo_url: photoMap.get(pid) ?? null,
-            }
-          : undefined,
-        conversation: convMap.get(m.id),
-      };
-    });
-
-    setMatches(hydrated);
-    setLoading(false);
-  }, [user]);
-
-  useEffect(() => {
-    loadConnections();
-  }, [loadConnections]);
-
-  const ongoing = useMemo(() => matches.filter((m) => m.status !== "expired"), [matches]);
-
-  return (
-    <div className="min-h-full bg-[#EEF3E8] text-[#0A2426] pb-6">
-      <ScreenHeader
-        title="Connections"
-        subtitle="Accepted friends & study partners on campus"
-        rightAction={
-          <button
-            type="button"
-            onClick={() => setQrOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-full bg-white border border-[#D2DDD1] px-3 py-1.5 text-xs font-bold text-[#0E4F52] cursor-pointer"
-          >
-            <QrCode className="w-3.5 h-3.5" /> Campus QR
-          </button>
-        }
-      />
-
-      <main className="max-w-2xl mx-auto p-4 space-y-5">
-        {qrOpen && user && (
-          <CampusQrPanel
-            userId={user.id}
-            displayName={profile?.display_name || "duora Student"}
-            yearOfStudy={profile?.year_of_study}
-            department={profile?.department}
-            studentSchool={profile?.student_school}
-            onClose={() => setQrOpen(false)}
-            onOpenStudentProfile={onInspectProfile}
-            onConnectionChanged={loadConnections}
-          />
-        )}
-
-        {loading ? (
-          <LoadingState label="Loading your connections..." />
-        ) : ongoing.length === 0 ? (
-          <EmptyState
-            icon={<Users className="w-7 h-7 text-[#0E4F52]" />}
-            title="No connections yet"
-            description="Send a connection request on Discover or accept an incoming request to unlock chat."
-            action={
-              <PrimaryActionButton onClick={() => navigate("discover")}>
-                Explore Discover
-              </PrimaryActionButton>
-            }
-          />
-        ) : (
-          <section className="space-y-2.5">
-            <h2 className="font-display font-bold text-xs uppercase tracking-wider text-[#476264]">
-              Campus Connections ({ongoing.length})
-            </h2>
-            {ongoing.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => m.conversation?.id && onOpenChat(m.id, m.conversation.id)}
-                className="w-full rounded-2xl border border-[#D2DDD1] bg-white p-3.5 flex items-center justify-between hover:bg-[#E3EBDC]/60 transition text-left cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-full overflow-hidden bg-[#E3EBDC] shrink-0">
-                    {m.peer?.photo_url ? (
-                      <img
-                        src={m.peer.photo_url}
-                        alt={m.peer.display_name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center font-bold text-[#0E4F52]">
-                        {m.peer?.display_name.slice(0, 1) ?? "?"}
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-display font-bold text-sm flex items-center gap-1.5">
-                      <span className="truncate">{m.peer?.display_name ?? "Student"}</span>
-                      <Check className="w-3.5 h-3.5 text-[#0E4F52] shrink-0" />
-                    </div>
-                    <p className="text-xs text-[#476264] truncate">
-                      {[m.peer?.year_of_study, m.peer?.department].filter(Boolean).join(" · ") ||
-                        m.peer?.student_school ||
-                        "Tap to open chat"}
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#0E4F52] shrink-0" />
-              </button>
-            ))}
-          </section>
-        )}
-      </main>
     </div>
   );
 };

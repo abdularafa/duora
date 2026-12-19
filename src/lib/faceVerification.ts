@@ -315,14 +315,20 @@ export async function getCloudFaceSdkStatus(): Promise<{
   };
 }
 
-/** Delete temporary verification files via Edge Function + RPC after final decision. */
+/** Delete temporary verification files sequentially (Storage first, then DB timestamp) after final decision. */
 export async function triggerEvidenceCleanup(studentUserId?: string): Promise<void> {
-  await Promise.allSettled([
-    supabase.functions.invoke("verify-identity", {
+  try {
+    await supabase.functions.invoke("verify-identity", {
       body: { action: "purge_evidence", student_user_id: studentUserId },
-    }),
-    supabase.rpc("mark_verification_evidence_deleted", {
+    });
+  } catch {
+    // Best-effort purge; falls through to DB evidence timestamp marker
+  }
+  try {
+    await supabase.rpc("mark_verification_evidence_deleted", {
       p_student_user_id: studentUserId ?? null,
-    }),
-  ]);
+    });
+  } catch {
+    // Logged server-side if still pending manual purge
+  }
 }

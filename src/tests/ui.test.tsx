@@ -1,10 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { WelcomeScreen } from "../screens/AuthScreens";
+import { WelcomeScreen, LoginScreen } from "../screens/AuthScreens";
 import { BottomNav } from "../components/BottomNav";
+import { CUSTOM_DEPARTMENT_VALUE, DepartmentInput } from "../components/DuoraUI";
 import { MatchCelebrationScreen } from "../screens/DiscoveryScreens";
-import { SubscriptionScreen } from "../screens/ProfileAndSettingsScreens";
+import { GlobalChatScreen } from "../screens/GlobalChatScreen";
+import { HelpSupportScreen, SubscriptionScreen } from "../screens/ProfileAndSettingsScreens";
 import { CampusQrPanel, extractStudentIdFromQrInput } from "../components/CampusQrPanel";
+import {
+  compressAnnouncementImage,
+  formatDurationRemaining,
+  formatGlobalChatError,
+  formatRelativeTimestamp,
+  mergeAndFilterActiveMessages,
+} from "../lib/globalChatHelpers";
+import { supabase } from "../lib/supabase";
 import {
   IdUploadScreen,
   InterestsAndHobbiesScreen,
@@ -23,7 +33,14 @@ const mockAuthState = vi.hoisted(() => ({
     active_mode: "date",
     onboarding_completed: true,
   },
-  photos: [{ id: "p1", public_url: "/avatars/alex.svg", position: 0, is_primary: true }],
+  photos: [
+    {
+      id: "p1",
+      public_url: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+      position: 0,
+      is_primary: true,
+    },
+  ],
   preferences: null,
   settings: null,
   userInterests: [],
@@ -94,13 +111,14 @@ describe("DUORA UI & Brand System Tests", () => {
       />
     );
 
-    const tabs = ["Discover", "Requests", "Connections", "Chats", "Profile"];
+    const tabs = ["Discover", "Requests", "Global Chat", "Chats", "Profile"];
     for (const label of tabs) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
+    expect(screen.queryByRole("button", { name: "Connections" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Requests" }));
-    expect(onNavigate).toHaveBeenCalledWith("likes");
+    fireEvent.click(screen.getByRole("button", { name: "Global Chat" }));
+    expect(onNavigate).toHaveBeenCalledWith("global_chat");
   });
 
   it("renders 100% free campus access notice without paywalls", () => {
@@ -126,7 +144,7 @@ describe("DUORA UI & Brand System Tests", () => {
           candidate: {
             id: "user-2",
             display_name: "Maya",
-            photo_url: "/avatars/maya.svg",
+            photo_url: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
             opening_move: { enabled: true, question: "Best cafe nearby?", type: "text" },
           },
         }}
@@ -252,5 +270,193 @@ describe("DUORA UI & Brand System Tests", () => {
     expect(readyBtn).not.toBeDisabled();
     fireEvent.click(readyBtn);
     expect(onPhotoDone).toHaveBeenCalled();
+  });
+
+  it("enforces 24h message expiration helpers and rejects invalid announcement media", async () => {
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    const active = mergeAndFilterActiveMessages(
+      [
+        {
+          id: "expired-msg",
+          user_id: "u1",
+          message_text: "Expired",
+          parent_message_id: null,
+          parent_preview: null,
+          image_path: null,
+          is_admin_announcement: false,
+          is_pinned: false,
+          created_at: "2026-12-18T11:59:00Z",
+          expires_at: "2026-12-19T11:59:00Z",
+          author: { id: "u1", display_name: "Old", avatar_url: null, is_admin: false },
+          reactions: [],
+        },
+      ],
+      [
+        {
+          id: "fresh-msg",
+          user_id: "u2",
+          message_text: "നമസ്കാരം Campus!",
+          parent_message_id: null,
+          parent_preview: null,
+          image_path: null,
+          is_admin_announcement: false,
+          is_pinned: false,
+          created_at: "2026-12-19T11:55:00Z",
+          expires_at: "2026-12-20T11:55:00Z",
+          author: { id: "u2", display_name: "Maya", avatar_url: null, is_admin: false },
+          reactions: [{ emoji: "🔥", count: 2, reacted_by_me: true }],
+        },
+      ],
+      now,
+    );
+
+    expect(active).toHaveLength(1);
+    expect(active[0].id).toBe("fresh-msg");
+    expect(formatRelativeTimestamp("2026-12-19T11:55:00Z", now)).toBe("5m");
+    expect(formatDurationRemaining("2026-12-19T13:30:00Z", now)).toBe("1h 30m left");
+
+    const badVideo = new File(["video"], "clip.mp4", { type: "video/mp4" });
+    await expect(compressAnnouncementImage(badVideo)).rejects.toThrow(/JPEG, PNG, or WebP/i);
+  });
+
+  it("renders minimalist GlobalChatScreen without search or user media upload controls", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+
+    const rpcSpy = vi.spyOn(supabase, "rpc").mockImplementation((async (fnName: string) => {
+      if (fnName === "get_global_chat_feed") {
+        return {
+          data: {
+            allowed: true,
+            mute: null,
+            ban: null,
+            pinned: [
+              {
+                pinned_id: "pin-1",
+                message_id: "msg-pin",
+                admin_id: "admin-1",
+                pinned_at: new Date().toISOString(),
+                display_order: 0,
+                message_text: "Campus Hackathon starts Friday!",
+                image_path: null,
+                created_at: new Date().toISOString(),
+                expires_at: new Date(Date.now() + 86400_000).toISOString(),
+                author_name: "duora Admin",
+                author_avatar: null,
+              },
+            ],
+            messages: [
+              {
+                id: "msg-1",
+                user_id: "user-2",
+                message_text: "എല്ലാവർക്കും സ്വാഗതം! Welcome to duora",
+                parent_message_id: "old-parent",
+                parent_preview: {
+                  id: "old-parent",
+                  author_name: "",
+                  message_text: "",
+                  available: false,
+                },
+                image_path: null,
+                is_admin_announcement: false,
+                is_pinned: false,
+                created_at: new Date().toISOString(),
+                expires_at: new Date(Date.now() + 86400_000).toISOString(),
+                author: {
+                  id: "user-2",
+                  display_name: "Maya",
+                  avatar_url: null,
+                  is_admin: false,
+                },
+                reactions: [{ emoji: "❤️", count: 1, reacted_by_me: false }],
+              },
+            ],
+          },
+          error: null,
+        } as never;
+      }
+      return { data: null, error: null } as never;
+    }) as never);
+
+    const fromSpy = vi.spyOn(supabase, "from").mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: null, error: null }),
+        }),
+      }),
+    } as never);
+
+    const mockChannel = {
+      on: vi.fn().mockReturnThis(),
+      subscribe: vi.fn().mockReturnThis(),
+      unsubscribe: vi.fn().mockResolvedValue("ok"),
+    };
+    const channelSpy = vi.spyOn(supabase, "channel").mockReturnValue(mockChannel as never);
+    const removeChannelSpy = vi.spyOn(supabase, "removeChannel").mockResolvedValue("ok" as never);
+
+    try {
+      const { unmount } = render(<GlobalChatScreen navigate={vi.fn()} />);
+
+      expect(await screen.findByText("Campus Hackathon starts Friday!")).toBeInTheDocument();
+      expect(screen.getByText("Global Chat")).toBeInTheDocument();
+      expect(screen.getByText("A shared space for the duora community.")).toBeInTheDocument();
+      expect(screen.getByText(/എല്ലാവർക്കും സ്വാഗതം!/)).toBeInTheDocument();
+      expect(screen.getByText(/Original message expired or was deleted/i)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("What’s happening?")).toBeInTheDocument();
+      expect(screen.getByText("1000 left")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+
+      // Explicitly verify absent search & user media upload controls & online counter
+      expect(screen.queryByPlaceholderText(/search/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /search/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/online/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/upload image/i)).not.toBeInTheDocument();
+      unmount();
+    } finally {
+      rpcSpy.mockRestore();
+      fromSpy.mockRestore();
+      channelSpy.mockRestore();
+      removeChannelSpy.mockRestore();
+    }
+  });
+
+  it("allows selecting a listed department or switching to manual custom course entry", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<DepartmentInput value="Computer Science" onChange={onChange} />);
+
+    const select = screen.getByRole("combobox", { name: /Department/i }) as HTMLSelectElement;
+    expect(select.value).toBe("Computer Science");
+    expect(screen.queryByRole("textbox", { name: /Custom department/i })).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: CUSTOM_DEPARTMENT_VALUE } });
+    expect(onChange).toHaveBeenCalledWith("");
+
+    rerender(<DepartmentInput value="" onChange={onChange} />);
+    const manualInput = screen.getByRole("textbox", { name: /Custom department/i });
+    fireEvent.change(manualInput, { target: { value: "BCA Data Science" } });
+    expect(onChange).toHaveBeenLastCalledWith("BCA Data Science");
+
+    rerender(<DepartmentInput value="BCA Data Science" onChange={onChange} />);
+    expect((screen.getByRole("combobox", { name: /Department/i }) as HTMLSelectElement).value).toBe(
+      CUSTOM_DEPARTMENT_VALUE,
+    );
+    expect(screen.getByDisplayValue("BCA Data Science")).toBeInTheDocument();
+  });
+
+  it("removes developer demo login bypasses, exposes legal privacy/terms screens, and sanitizes chat errors", () => {
+    const nav = vi.fn();
+    render(<LoginScreen navigate={nav} />);
+    expect(screen.queryByText(/Developer test accounts/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sign in Alex/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sign in Dev/i)).not.toBeInTheDocument();
+
+    render(<HelpSupportScreen onBack={vi.fn()} />);
+    expect(screen.getByText(/Privacy Policy & Data Protection/i)).toBeInTheDocument();
+    expect(screen.getByText(/Terms of Use & 18\+ Eligibility/i)).toBeInTheDocument();
+    expect(screen.getByText(/Student & Biometric Verification Retention/i)).toBeInTheDocument();
+
+    expect(formatGlobalChatError("Rate limit reached: max 5 messages per minute.")).toMatch(/Rate limit/i);
+    expect(formatGlobalChatError('new row violates check constraint "pg_xyz"', "Friendly fallback")).toBe(
+      "Friendly fallback",
+    );
   });
 });

@@ -8,13 +8,9 @@ import {
   Clock,
   Flag,
   HelpCircle,
-  ImagePlus,
   MessageSquare,
-  Mic,
   MoreVertical,
   Pencil,
-  Phone,
-  PhoneOff,
   Reply,
   Search,
   Send,
@@ -23,7 +19,6 @@ import {
   Sparkles,
   Trash2,
   UserX,
-  Video,
   X,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -75,10 +70,7 @@ export const ChatListScreen: React.FC<{
     const matchIds = list.map((m) => m.id);
 
     const [{ data: profilesData }, { data: photosData }, { data: convData }] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, display_name, year_of_study, department, student_school, verification_status, opening_move")
-        .in("id", peerIds),
+      supabase.rpc("get_peer_profiles_summary", { p_peer_ids: peerIds }),
       supabase
         .from("profile_photos")
         .select("user_id, public_url, position")
@@ -97,7 +89,8 @@ export const ChatListScreen: React.FC<{
           .limit(100)
       : { data: [] };
 
-    const profileMap = new Map((profilesData ?? []).map((p) => [p.id, p]));
+    const typedProfiles = (profilesData as Array<Omit<NonNullable<MatchRecord["peer"]>, "photo_url">> | null) ?? [];
+    const profileMap = new Map(typedProfiles.map((p) => [p.id, p]));
     const photoMap = new Map<string, string>();
     for (const ph of photosData ?? []) {
       if (!photoMap.has(ph.user_id)) photoMap.set(ph.user_id, ph.public_url);
@@ -368,14 +361,10 @@ export const IndividualChatScreen: React.FC<{
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [safetyNudge, setSafetyNudge] = useState<string | null>(null);
   const [questionAnswersDraft, setQuestionAnswersDraft] = useState<Record<string, string>>({});
-  const [recordingVoice, setRecordingVoice] = useState(false);
-  const [callState, setCallState] = useState<null | { kind: "audio" | "video"; status: "ringing" | "connected" }>(null);
   const [error, setError] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const voiceChunksRef = useRef<Blob[]>([]);
 
   const loadThread = useCallback(async () => {
     if (!user || !matchId || !conversationId) return;
@@ -398,12 +387,8 @@ export const IndividualChatScreen: React.FC<{
     }
 
     const pid = mRow.user1_id === user.id ? mRow.user2_id : mRow.user1_id;
-    const [{ data: pData }, { data: phData }] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, display_name, year_of_study, department, student_school, verification_status, opening_move")
-        .eq("id", pid)
-        .single(),
+    const [{ data: pRows }, { data: phData }] = await Promise.all([
+      supabase.rpc("get_peer_profiles_summary", { p_peer_ids: [pid] }),
       supabase
         .from("profile_photos")
         .select("public_url")
@@ -411,6 +396,18 @@ export const IndividualChatScreen: React.FC<{
         .order("position", { ascending: true })
         .limit(1),
     ]);
+
+    const pData = (Array.isArray(pRows) ? pRows[0] : null) as
+      | {
+          id: string;
+          display_name: string;
+          year_of_study?: string;
+          department?: string;
+          student_school?: string;
+          verification_status: MatchRecord["peer"] extends { verification_status: infer V } ? V : never;
+          opening_move: NonNullable<MatchRecord["peer"]>["opening_move"];
+        }
+      | null;
 
     setMatchRecord({
       ...(mRow as MatchRecord),
@@ -562,61 +559,6 @@ export const IndividualChatScreen: React.FC<{
     await sendMessagePayload(text, "text", meta);
   };
 
-  const handleToggleVoiceRecord = async () => {
-    if (!recordingVoice) {
-      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-        setError("Microphone recording is unavailable in this browser.");
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const rec = new MediaRecorder(stream);
-        voiceChunksRef.current = [];
-        rec.ondataavailable = (ev) => {
-          if (ev.data.size > 0) voiceChunksRef.current.push(ev.data);
-        };
-        rec.onstop = async () => {
-          stream.getTracks().forEach((t) => t.stop());
-          const blob = new Blob(voiceChunksRef.current, { type: "audio/webm" });
-          if (blob.size > 0 && user && conversationId) {
-            setSending(true);
-            const path = `${conversationId}/${user.id}-voice-${Date.now()}.webm`;
-            const { error: upErr } = await supabase.storage
-              .from("chat-media")
-              .upload(path, blob, { upsert: true, contentType: "audio/webm" });
-            if (upErr) {
-              setSending(false);
-              setError(upErr.message);
-            } else {
-              const { data: urlData } = supabase.storage.from("chat-media").getPublicUrl(path);
-              await sendMessagePayload(urlData.publicUrl, "voice", { storage_path: path });
-            }
-          }
-          setRecordingVoice(false);
-        };
-        mediaRecorderRef.current = rec;
-        rec.start();
-        setRecordingVoice(true);
-      } catch {
-        setError("Microphone permission denied or no microphone detected.");
-      }
-    } else {
-      mediaRecorderRef.current?.stop();
-    }
-  };
-
-  const handleStartCall = (kind: "audio" | "video") => {
-    setCallState({ kind, status: "ringing" });
-    typingChannelRef.current?.send({
-      type: "broadcast",
-      event: "call-invite",
-      payload: { from: user?.id, kind },
-    });
-    window.setTimeout(() => {
-      setCallState((prev) => (prev ? { ...prev, status: "connected" } : null));
-    }, 1500);
-  };
-
   const handleReact = async (messageId: string, emoji: string) => {
     const { data } = await supabase.rpc("react_to_message", {
       p_message_id: messageId,
@@ -658,25 +600,6 @@ export const IndividualChatScreen: React.FC<{
       setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       setQuestionAnswersDraft((d) => ({ ...d, [messageId]: "" }));
     }
-  };
-
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!user || !conversationId || !e.target.files?.[0]) return;
-    const file = e.target.files[0];
-    setSending(true);
-    const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
-    const path = `${conversationId}/${user.id}-${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage
-      .from("chat-media")
-      .upload(path, file, { upsert: true, contentType: file.type || "image/jpeg" });
-    if (upErr) {
-      setSending(false);
-      setError(upErr.message);
-      return;
-    }
-    const { data: urlData } = supabase.storage.from("chat-media").getPublicUrl(path);
-    await sendMessagePayload(urlData.publicUrl, "image", { storage_path: path });
-    e.target.value = "";
   };
 
   const handleShareDate = async (e: React.FormEvent) => {
@@ -736,22 +659,6 @@ export const IndividualChatScreen: React.FC<{
           <div className="relative flex items-center gap-1">
             <button
               type="button"
-              onClick={() => handleStartCall("audio")}
-              aria-label="Start voice call"
-              className="p-2 rounded-full hover:bg-[#E3EBDC] cursor-pointer"
-            >
-              <Phone className="w-4 h-4 text-[#0E4F52]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStartCall("video")}
-              aria-label="Start video call"
-              className="p-2 rounded-full hover:bg-[#E3EBDC] cursor-pointer"
-            >
-              <Video className="w-4 h-4 text-[#0E4F52]" />
-            </button>
-            <button
-              type="button"
               onClick={() => setMenuOpen((v) => !v)}
               aria-label="Conversation safety menu"
               className="p-2 rounded-full hover:bg-[#E3EBDC] cursor-pointer"
@@ -799,42 +706,6 @@ export const IndividualChatScreen: React.FC<{
           </div>
         }
       />
-
-      {/* Call Overlay */}
-      {callState && (
-        <div className="max-w-2xl w-full mx-auto px-4 pt-3">
-          <div className="rounded-3xl bg-[#0E4F52] text-white p-4 flex items-center justify-between shadow-xl">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-[#E07B0F] bg-white/15">
-                {matchRecord?.peer?.photo_url && (
-                  <img
-                    src={matchRecord.peer.photo_url}
-                    alt={matchRecord.peer.display_name}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-              </div>
-              <div>
-                <p className="font-display font-bold text-sm">
-                  {callState.kind === "video" ? "Video Call" : "Audio Call"} ·{" "}
-                  {matchRecord?.peer?.display_name}
-                </p>
-                <p className="text-xs text-[#E07B0F] font-semibold">
-                  {callState.status === "ringing" ? "Connecting secure WebRTC channel..." : "Connected · Live"}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCallState(null)}
-              aria-label="End call"
-              className="rounded-full bg-[#E5484D] text-white p-3 font-bold cursor-pointer"
-            >
-              <PhoneOff className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Chat message canvas */}
       <main className="flex-1 max-w-2xl w-full mx-auto p-4 space-y-3 overflow-y-auto">
@@ -1318,30 +1189,6 @@ export const IndividualChatScreen: React.FC<{
               </div>
 
               <div className="flex items-center gap-1.5">
-                <label
-                  title="Upload image"
-                  className="p-2 rounded-full bg-[#E3EBDC] hover:bg-[#D2DDD1] text-[#0A2426] cursor-pointer"
-                >
-                  <ImagePlus className="w-4 h-4" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                  />
-                </label>
-                <button
-                  type="button"
-                  title="Record voice note"
-                  onClick={handleToggleVoiceRecord}
-                  className={`p-2 rounded-full cursor-pointer ${
-                    recordingVoice
-                      ? "bg-[#E07B0F] text-white animate-pulse"
-                      : "bg-[#E3EBDC] hover:bg-[#D2DDD1] text-[#0A2426]"
-                  }`}
-                >
-                  <Mic className="w-4 h-4" />
-                </button>
                 <button
                   type="button"
                   title="Send GIF / Sticker"
@@ -1406,10 +1253,17 @@ export const NotificationsScreen: React.FC<{
     else if (
       item.type === "new_match" ||
       item.type === "new_connection" ||
-      item.type === "match_expiring"
+      item.type === "match_expiring" ||
+      item.type === "new_message"
     )
-      navigate("matches");
-    else if (item.type === "new_message") navigate("chats");
+      navigate("chats");
+    else if (
+      item.type === "global_reply" ||
+      item.type === "global_mention" ||
+      item.type === "global_pinned" ||
+      item.type === "global_announcement"
+    )
+      navigate("global_chat");
     else if (item.type === "verification_update") navigate("verification");
     else navigate("safety_settings");
   };
@@ -1421,9 +1275,29 @@ export const NotificationsScreen: React.FC<{
         return { title: "New connection request", body: "A verified student on campus wants to connect with you on duora." };
       case "new_match":
       case "new_connection":
-        return { title: "Connection accepted!", body: "Open Connections or Chats to start messaging." };
+        return { title: "Connection accepted!", body: "Open Chats to start messaging." };
       case "new_message":
         return { title: "New message", body: "You received a new reply in chat." };
+      case "global_reply":
+        return {
+          title: `Reply from ${String(item.payload?.sender_name ?? "duora member")}`,
+          body: String(item.payload?.snippet ?? "Replied to your message in Global Chat."),
+        };
+      case "global_mention":
+        return {
+          title: `${String(item.payload?.sender_name ?? "Someone")} mentioned you`,
+          body: String(item.payload?.snippet ?? "Tagged you in Global Chat."),
+        };
+      case "global_pinned":
+        return {
+          title: "New pinned announcement",
+          body: String(item.payload?.snippet ?? "View pinned update in Global Chat."),
+        };
+      case "global_announcement":
+        return {
+          title: "duora announcement",
+          body: String(item.payload?.snippet ?? "New admin announcement in Global Chat."),
+        };
       case "verification_update":
         return {
           title: "Verification status updated",
